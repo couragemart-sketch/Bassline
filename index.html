@@ -98,6 +98,7 @@ li.tint{border-radius:8px;border-top:0;margin-top:6px;padding:8px}
 <section id="t-play">
 <div class="now"><div><div id="note" aria-label="Current bass note">–</div><div id="fb" role="status"></div></div><div class="side"><span>Key</span><b id="keyNow">–</b><span>Chord</span><b id="chord">–</b><span>Next note</span><b id="next">–</b></div></div>
 <div class="neckwrap" id="neckwrap"><svg id="neck" role="img" aria-label="Bass fretboard"></svg></div>
+<div class="strip" id="strip" aria-label="Chord progression"></div>
 <div class="row"><label class="sel">Circle shows <select id="label"><option value="fret">Fret number</option><option value="deg">Scale number</option><option value="name">Note name</option></select></label>
 <label class="sel">Key <select id="key"></select></label>
 <label class="sel">Big note shows <select id="noteMode"><option value="name">Note name</option><option value="deg">Scale number</option></select></label>
@@ -112,7 +113,6 @@ li.tint{border-radius:8px;border-top:0;margin-top:6px;padding:8px}
 <div class="row"><button class="primary" id="sessBtn">Start session</button></div>
 <p class="small" id="sessInfo">Uses the songs in your current Library list, so pick a playlist there to narrow it.</p></div>
 <div class="box" id="result" hidden></div>
-<div class="strip" id="strip" aria-label="Chord progression"></div>
 </section>
 
 <section id="t-cover" hidden>
@@ -173,6 +173,9 @@ li.tint{border-radius:8px;border-top:0;margin-top:6px;padding:8px}
 <div class="row"><button class="primary" id="playAll">Play all</button><select id="sort" aria-label="Sort"><option value="recent">Recent first</option><option value="plays">Most played</option><option value="name">A to Z</option></select></div>
 <input type="text" id="lsearch" placeholder="Search songs, artists, albums" aria-label="Search songs">
 <ul id="list"></ul><button id="moreBtn" hidden>Show more songs</button><p class="hint" id="empty">No songs here yet. Load songs, then add them to a playlist.</p>
+<div class="box"><h2>Hide from library and games</h2><p class="small">Hidden tracks stay on your phone. They just never show up here or in game sessions.</p>
+<div class="row"><select id="hideBy" aria-label="Hide by"><option value="artist">Artist</option><option value="folder">Folder</option><option value="album">Album</option><option value="word">Word anywhere</option></select><input type="text" id="hideQ" placeholder="Search, or type a word" aria-label="Search what to hide"></div>
+<ul id="hideList"></ul><div class="row" id="hiddenNow"></div><p class="small" id="hideInfo"></p></div>
 <div class="box"><h2>Back up</h2><p class="small">Saves your playlists, scores, routines and song info, but not the audio files. Keep your original song files too.</p><div class="row"><button id="bkSave">Back up progress</button><label class="btn">Restore backup<input class="vh" type="file" id="bkLoad" accept=".json,application/json"></label></div><p class="small" id="bkMsg"></p></div>
 </section>
 
@@ -239,7 +242,7 @@ onmessage=e=>postMessage({result:analyze(e.data.mono,e.data.five)});
 const $=id=>document.getElementById(id),NAMES=['C','C#','D','Eb','E','F','F#','G','Ab','A','Bb','B'];
 const pressed=(el,v)=>el.setAttribute('aria-pressed',v);
 const audio=new Audio();audio.preservesPitch=true;
-let listMax=100,noteMode='name',winSize=0,winStart=null,winAt=0,viewT=0,outMode='',outId='',btMs=150,gate=8,data={notes:[],chords:[],bpm:0},pos=[],url=null,curN=-2,curC=-2,loop=null,ab=null,job=0,worker,cur=null,five=false,rate=1,
+let hidden=[],listMax=100,noteMode='name',winSize=0,winStart=null,winAt=0,viewT=0,outMode='',outId='',btMs=150,gate=8,data={notes:[],chords:[],bpm:0},pos=[],url=null,curN=-2,curC=-2,loop=null,ab=null,job=0,worker,cur=null,five=false,rate=1,
 ctx,nodes,focusOn=false,songs=[],lists=[],queue=[],stats={days:{},goal:30},heard=0,counted=false,mixSrc=null,recording=null,
 labelMode='fret',pathOn=true,longNeck=false,camStream=null,game=null,scores=[],routines=[],artist='Low-end Levite',vshape='169',latencyMs=null,vUrl=null;
 const fmt=s=>isFinite(s)?Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'):'0:00';
@@ -538,24 +541,27 @@ const el=(tag,text,on)=>{const e=document.createElement(tag);e.textContent=text;
 const sortBy=(a,by)=>a.sort(by==='plays'?(x,y)=>(y.plays||0)-(x.plays||0):by==='name'?(x,y)=>x.name.localeCompare(y.name):(x,y)=>y.used-x.used);
 function keyOfSong(r){if(r.key){const[x,m]=r.key.split(':');return{root:+x,minor:m==='min'}}const d=r.d4||r.d5||r.data;if(!d||!d.notes.length)return null;if(r._kc&&r._kn===d.notes.length)return r._kc;r._kc=Core.detectKey(d.notes);r._kn=d.notes.length;return r._kc}
 const bpmOf=r=>(r.d4||r.d5||r.data)?.bpm||0,band=r=>{const s=lastScore(r.id);return s?s.pct:null};
-function smartDefs(){const g=[],add=(group,name,test,sort)=>g.push({id:'smart:'+group+'|'+name,group,name,test,sort});
+const hideField=(r,k)=>k==='word'?`${r.name} ${r.artist||''} ${r.album||''} ${r.folder||''}`:r[k]||'';
+const isHidden=r=>hidden.some(h=>h.k==='word'?hideField(r,'word').toLowerCase().includes(h.v.toLowerCase()):hideField(r,h.k)===h.v);
+const unhidden=()=>hidden.length?songs.filter(r=>!isHidden(r)):songs;
+function smartDefs(pool=unhidden()){const g=[],add=(group,name,test,sort)=>g.push({id:'smart:'+group+'|'+name,group,name,test,sort});
 add('Performance','Mastered, green (85%+)',r=>band(r)>=85);add('Performance','Getting there, amber',r=>band(r)!==null&&band(r)>=60&&band(r)<85);add('Performance','Needs work, red',r=>band(r)!==null&&band(r)<60);add('Performance','Never played in Game mode',r=>band(r)===null);
 add('Practice','Practice next, weakest first',r=>band(r)!==null&&band(r)<85,(a,b)=>band(a)-band(b));
 add('Activity','Most played',r=>(r.plays||0)>0,(a,b)=>(b.plays||0)-(a.plays||0));add('Activity','Added this week',r=>Date.now()-(r.added||r.used)<7*864e5);add('Activity','Not played for 2 weeks',r=>Date.now()-r.used>14*864e5);add('Activity','Favourites ★',r=>r.fav);
 add('Covers','With a recorded take',r=>!!r.take);add('Covers','With video',r=>!!r.video);
 add('Tempo','Slow, under 90 BPM',r=>bpmOf(r)>0&&bpmOf(r)<90);add('Tempo','Medium, 90 to 120 BPM',r=>bpmOf(r)>=90&&bpmOf(r)<=120);add('Tempo','Fast, over 120 BPM',r=>bpmOf(r)>120);
 add('Scale','Major songs',r=>{const k=keyOfSong(r);return k&&!k.minor});add('Scale','Minor songs',r=>{const k=keyOfSong(r);return k&&k.minor});
-const ks=new Set(),ar=new Set(),al=new Set();for(const r of songs){const k=keyOfSong(r);if(k)ks.add(keyName(k));if(r.artist)ar.add(r.artist);if(r.album)al.add(r.album)}
+const ks=new Set(),ar=new Set(),al=new Set();for(const r of pool){const k=keyOfSong(r);if(k)ks.add(keyName(k));if(r.artist)ar.add(r.artist);if(r.album)al.add(r.album)}
 for(const k of[...ks].sort())add('Key',k,r=>{const x=keyOfSong(r);return x&&keyName(x)===k});
 for(const a of[...ar].sort())add('Artist',a,r=>r.artist===a);for(const a of[...al].sort())add('Album',a,r=>r.album===a);return g}
-function visible(){const v=$('plSel').value,by=$('sort').value,q=$('lsearch').value.trim().toLowerCase();let out;
-if(v.startsWith('smart:')){const d=smartDefs().find(x=>x.id===v);out=d?songs.filter(d.test):[];if(d?.sort&&by==='recent')out.sort(d.sort);else sortBy(out,by)}
+function visible(){const v=$('plSel').value,by=$('sort').value,q=$('lsearch').value.trim().toLowerCase(),songs=unhidden();let out;
+if(v.startsWith('smart:')){const d=smartDefs(songs).find(x=>x.id===v);out=d?songs.filter(d.test):[];if(d?.sort&&by==='recent')out.sort(d.sort);else sortBy(out,by)}
 else{const pl=lists.find(l=>l.name===v);if(pl&&by==='recent')out=pl.ids.map(i=>songs.find(s=>s.id===i)).filter(Boolean);else{out=songs.filter(s=>!pl||pl.ids.includes(s.id));sortBy(out,by)}}
 return q?out.filter(s=>`${s.name} ${s.artist||''} ${s.album||''}`.toLowerCase().includes(q)):out}
-function render(){const sel=$('plSel'),v=sel.value,defs=smartDefs().filter(d=>songs.some(d.test));
+function render(){const sel=$('plSel'),v=sel.value,pool=unhidden(),defs=smartDefs(pool).filter(d=>pool.some(d.test));
 sel.replaceChildren(new Option('All songs',''),...lists.map(l=>new Option(l.name,l.name)));
 const groups={};for(const d of defs)(groups[d.group]||=[]).push(d);
-for(const[gn,a]of Object.entries(groups)){const og=document.createElement('optgroup');og.label='Smart · '+gn;og.append(...a.map(d=>new Option(`${d.name} (${songs.filter(d.test).length})`,d.id)));sel.append(og)}
+for(const[gn,a]of Object.entries(groups)){const og=document.createElement('optgroup');og.label='Smart · '+gn;og.append(...a.map(d=>new Option(`${d.name} (${pool.filter(d.test).length})`,d.id)));sel.append(og)}
 sel.value=[...sel.options].some(o=>o.value===v)?v:'';
 $('plChips').replaceChildren(...lists.map(l=>{const b=el('button',`${l.name} (${l.ids.length})`,()=>{sel.value=l.name;render()});tint(b,l.name,.22);pressed(b,sel.value===l.name);return b}));
 const pl=lists.find(l=>l.name===sel.value),smart=sel.value.startsWith('smart:'),shown=visible();$('plDel').hidden=!pl;$('empty').hidden=shown.length>0;$('sort').options[0].text=pl?'Playlist order':smart?'Smart order':'Recent first';
@@ -579,14 +585,14 @@ const dec=a=>{const e=a[0],d=a.subarray(1);try{return new TextDecoder(e===0?'lat
 while(p+(ver===2?6:10)<=end){let id,sz,hd;if(ver===2){id=String.fromCharCode(b[p],b[p+1],b[p+2]);sz=(b[p+3]<<16)|(b[p+4]<<8)|b[p+5];hd=6}else{id=String.fromCharCode(b[p],b[p+1],b[p+2],b[p+3]);sz=ver===4?((b[p+4]<<21)|(b[p+5]<<14)|(b[p+6]<<7)|b[p+7]):((b[p+4]<<24)|(b[p+5]<<16)|(b[p+6]<<8)|b[p+7]);hd=10}
 if(!sz||!b[p])break;const t=dec(b.subarray(p+hd,p+hd+sz)).replace(/\0+$/,'').trim();if(id==='TPE1'||id==='TP1')out.artist=t;if(id==='TALB'||id==='TAL')out.album=t;p+=hd+sz}}catch{}return out}
 /* backup and restore */
-$('bkSave').onclick=async()=>{const bk={v:1,when:Date.now(),prefs:{noteMode,winSize,winStart,btMs,gate},lists,scores,routines,stats,latencyMs,artist,songs:songs.map(s=>({id:s.id,name:s.name,artist:s.artist,album:s.album,plays:s.plays,fav:s.fav,used:s.used,added:s.added,key:s.key,coverTitle:s.coverTitle}))};
+$('bkSave').onclick=async()=>{const bk={v:1,when:Date.now(),prefs:{hidden,noteMode,winSize,winStart,btMs,gate},lists,scores,routines,stats,latencyMs,artist,songs:songs.map(s=>({id:s.id,name:s.name,artist:s.artist,album:s.album,plays:s.plays,fav:s.fav,used:s.used,added:s.added,key:s.key,coverTitle:s.coverTitle}))};
 try{await saveBlob('Bassline backup '+new Date().toISOString().slice(0,10)+'.json',new Blob([JSON.stringify(bk)],{type:'application/json'}));$('bkMsg').textContent='Backup saved.'}catch(e){$('bkMsg').textContent=e?.code==='declined'?'Backup cancelled.':'Saving files is not available here. Open the app in Chrome.'}};
 $('bkLoad').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const bk=JSON.parse(await f.text());if(bk.v!==1)throw 0;
 for(const l of bk.lists||[]){const m=lists.find(x=>x.name===l.name);if(m)m.ids=[...new Set([...m.ids,...l.ids])];else lists.push(l)}
 const seen=new Set(scores.map(s=>s.t));for(const s of bk.scores||[])if(!seen.has(s.t))scores.push(s);scores.sort((a,b)=>a.t-b.t);
 for(const r of bk.routines||[])if(!routines.some(x=>x.k===r.k))routines.push(r);
 if(bk.stats?.goalHist){stats.goalHist=bk.stats.goalHist;stats.goal=bk.stats.goal;stats.v=2}
-if(bk.prefs){for(const[k,v]of Object.entries(bk.prefs))saveMeta(k,v);({noteMode=noteMode,winSize=winSize,winStart=winStart,btMs=btMs,gate=gate}=bk.prefs);prefsUI()}
+if(bk.prefs){for(const[k,v]of Object.entries(bk.prefs))saveMeta(k,v);({hidden=hidden,noteMode=noteMode,winSize=winSize,winStart=winStart,btMs=btMs,gate=gate}=bk.prefs);prefsUI()}
 for(const[d,v]of Object.entries(bk.stats?.days||{}))stats.days[d]=Math.max(stats.days[d]||0,v);
 if(bk.artist){artist=bk.artist;$('mArtist').value=artist;saveMeta('artist',artist)}if(bk.latencyMs!=null&&latencyMs==null){latencyMs=bk.latencyMs;saveMeta('lat',latencyMs);calUI()}
 let n=0;for(const m of bk.songs||[]){const s=songs.find(x=>x.id===m.id);if(!s)continue;Object.assign(s,{artist:m.artist,album:m.album,plays:Math.max(s.plays||0,m.plays||0),fav:m.fav||s.fav,key:m.key||s.key,coverTitle:m.coverTitle||s.coverTitle});await saveSong(s);n++}
@@ -740,7 +746,7 @@ say(`${cur.name}: ${rate*100}% speed. Press Play when ready.`)}
 const alert_=t=>say(t);
 
 /* ---------- layout, display options ---------- */
-function placeTransport(){const t=$('transport');if(tab==='play')$('t-play').insertBefore(t,$('strip'));else document.querySelector('main').insertBefore(t,document.querySelector('main>p.hint'))}
+function placeTransport(){const t=$('transport');if(tab==='play')$('t-play').insertBefore(t,$('strip').nextSibling);else document.querySelector('main').insertBefore(t,document.querySelector('main>p.hint'))}
 function redraw(){place();curN=-2;if(data.notes.length)tick();else drawNeck()}
 function prefsUI(){$('noteMode').value=noteMode;$('winSize').value=winSize;$('winStart').value=winStart??'';$('winStart').disabled=!winSize;$('btMs').value=btMs;$('btOut').textContent=btMs+' ms';$('gate').value=gate;$('gateOut').textContent=gate;redraw()}
 $('winStart').replaceChildren(new Option('Auto',''),...Array.from({length:9},(_,i)=>new Option(i||'Open',i)));
@@ -794,6 +800,18 @@ const PRESETS=[['Gentle warm-up',60,2,4,90,'Play one finger per fret, frets 1 to
 $('preset').replaceChildren(new Option('Choose a preset…',''),...PRESETS.map((p,i)=>new Option(`${p[0]}: ${p[1]} to ${p[4]} BPM`,i)));
 $('preset').onchange=e=>{const p=PRESETS[e.target.value];$('presetText').textContent=p?p[5]+' Press Start above.':'';if(!p)return;setTempo(p[1]);$('inc').value=p[2];$('bars').value=p[3];$('top').value=p[4]};
 
+/* ---------- hiding artists, folders, albums ---------- */
+function hide(k,v){if(v&&!hidden.some(h=>h.k===k&&h.v===v))hidden.push({k,v});saveHidden()}
+function saveHidden(){saveMeta('hidden',hidden);if(sess)sess.done.clear();render();hideUI()}
+function hideUI(){const k=$('hideBy').value,q=$('hideQ').value.trim(),counts=new Map();
+if(k!=='word')for(const r of unhidden()){const v=r[k];if(v&&v.toLowerCase().includes(q.toLowerCase()))counts.set(v,(counts.get(v)||0)+1)}
+const row=(label,v)=>{const li=el('li','');li.append(el('span',label),el('button','Hide',()=>{$('hideQ').value='';hide(k,v)}));li.firstChild.style.cssText='flex:1;overflow-wrap:anywhere';return li};
+$('hideList').replaceChildren(...(k==='word'?(q?[row(`Anything containing "${q}" (${unhidden().filter(r=>hideField(r,'word').toLowerCase().includes(q.toLowerCase())).length} tracks)`,q)]:[]):[...counts].sort((a,b)=>b[1]-a[1]).slice(0,15).map(([v,n])=>row(`${v} (${n})`,v))));
+$('hiddenNow').replaceChildren(...hidden.map(h=>el('button',`✕ ${h.v}`,()=>{hidden=hidden.filter(x=>x!==h);saveHidden()})));
+$('hideInfo').textContent=hidden.length?`${songs.length-unhidden().length} tracks hidden. Tap a ✕ button to bring them back.`:'Nothing hidden.'}
+$('hideBy').onchange=$('hideQ').oninput=hideUI;
+for(const b of $('tabs').children)b.addEventListener('click',()=>{if(b.dataset.t==='library')hideUI()});
+
 /* ---------- game sessions: shuffle, repeats, speed ladder ---------- */
 let sess=null;
 $('moreBtn').onclick=()=>{listMax+=100;render()};
@@ -823,7 +841,7 @@ sess={mode:$('sessMode').value,reps:+$('sessReps').value,ladder:$('sessLadder').
 
 placeTransport();buildKeys();dots();drawNeck();
 (async()=>{const meta=await store('meta','readonly',s=>s.getAll())||[];for(const m of meta){if(m.id==='lists')lists=m.value;if(m.id==='stats')stats=m.value;if(m.id==='five'){five=m.value;pressed($('five'),five)}
-if(m.id==='label'){labelMode=m.value;$('label').value=labelMode}if(m.id==='long'){longNeck=m.value;pressed($('neckBtn'),longNeck)}if(m.id==='path'){pathOn=m.value;pressed($('pathBtn'),pathOn)}if(m.id==='lat'&&m.value!=null)latencyMs=m.value;if(m.id==='scores')scores=m.value;if(m.id==='routines')routines=m.value;if(m.id==='artist')artist=m.value;if(m.id==='vshape')vshape=m.value;if(m.id==='noteMode')noteMode=m.value;if(m.id==='winSize')winSize=m.value;if(m.id==='winStart')winStart=m.value;if(m.id==='btMs')btMs=m.value;if(m.id==='gate')gate=m.value;if(m.id==='out'){outMode=m.value.mode;outId=m.value.id}}
+if(m.id==='label'){labelMode=m.value;$('label').value=labelMode}if(m.id==='long'){longNeck=m.value;pressed($('neckBtn'),longNeck)}if(m.id==='path'){pathOn=m.value;pressed($('pathBtn'),pathOn)}if(m.id==='lat'&&m.value!=null)latencyMs=m.value;if(m.id==='scores')scores=m.value;if(m.id==='routines')routines=m.value;if(m.id==='artist')artist=m.value;if(m.id==='vshape')vshape=m.value;if(m.id==='hidden')hidden=m.value;if(m.id==='noteMode')noteMode=m.value;if(m.id==='winSize')winSize=m.value;if(m.id==='winStart')winStart=m.value;if(m.id==='btMs')btMs=m.value;if(m.id==='gate')gate=m.value;if(m.id==='out'){outMode=m.value.mode;outId=m.value.id}}
 $('mArtist').value=artist;$('vshape').value=vshape;
 if(!(stats.v>=2)){stats=Core.migrateStats(stats,day());saveMeta('stats',stats)}prefsUI();$('goal').value=stats.goal;goalUI();calUI();drawNeck();await refresh();
 if(!cur&&!job&&await openSong({id:'demo',name:'Demo',demo:true,blob:demo()}))window.ready=true})();

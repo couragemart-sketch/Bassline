@@ -70,8 +70,8 @@ async function scan(){$('scanMsg').textContent='Scanning…';await new Promise(r
 const found=JSON.parse(native.scan());if(found.error){$('scanMsg').textContent=found.error;return}
 await refresh();const byId=new Map(songs.map(s=>[s.id,s])),save=[];let added=0;
 for(const f of found.songs){const name=f.file.replace(/\.[^.]+$/,''),id=name+'|'+f.size,old=byId.get(id);
-if(old){if(!old.blob&&old.mediaId!==f.id){old.mediaId=f.id;save.push(old)}continue}
-const r={id,name,mediaId:f.id,artist:f.artist,album:f.album,plays:0,used:Date.now(),added:Date.now()};byId.set(id,r);save.push(r);added++}
+if(old){if(old.folder!==f.folder||(!old.blob&&old.mediaId!==f.id)){if(!old.blob)old.mediaId=f.id;old.folder=f.folder;save.push(old)}continue}
+const r={id,name,mediaId:f.id,folder:f.folder,artist:f.artist,album:f.album,plays:0,used:Date.now(),added:Date.now()};byId.set(id,r);save.push(r);added++}
 if(save.length&&!await store('songs','readwrite',s=>{let q;for(const r of save)q=s.put(r);return q})){$('scanMsg').textContent='Could not save the song list.';return}
 await refresh();$('scanMsg').textContent=`${added} new song${added===1?'':'s'} added. ${found.songs.length} on this phone.`}
 $('scanBtn').onclick=scan;M6.onScanPermission=scan;
