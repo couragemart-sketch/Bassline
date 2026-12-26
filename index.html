@@ -105,6 +105,12 @@ li.tint{border-radius:8px;border-top:0;margin-top:6px;padding:8px}
 <label class="sel">From fret <select id="winStart"></select></label></div>
 <div class="row"><button id="five" aria-pressed="false">5-string</button><button id="gameBtn" aria-pressed="false">Game mode</button><button id="pathBtn" aria-pressed="true">Path line</button><button id="neckBtn" aria-pressed="false">Long neck</button><button id="fixDown">Note −</button><button id="fixUp">Note +</button><button id="fixDel">Delete note</button></div>
 <div class="box" id="gameBar" hidden><b id="gameInfo"></b><span class="small">Wear headphones so the song does not reach the microphone. Exact note 1 point, chord tone or passing note ½.</span></div>
+<div class="box" id="sessBox"><h2>Game session</h2>
+<div class="row"><label class="sel">Pick <select id="sessMode"><option value="random">Random</option><option value="weak">Weakest first</option><option value="new">Never gamed first</option></select></label>
+<label class="sel">Plays each <select id="sessReps"><option>1</option><option>2</option><option>3</option><option>5</option></select></label></div>
+<label class="f">Speed ladder: start at 50%, step up after 85% <input type="checkbox" id="sessLadder"></label>
+<div class="row"><button class="primary" id="sessBtn">Start session</button></div>
+<p class="small" id="sessInfo">Uses the songs in your current Library list, so pick a playlist there to narrow it.</p></div>
 <div class="box" id="result" hidden></div>
 <div class="strip" id="strip" aria-label="Chord progression"></div>
 </section>
@@ -166,7 +172,7 @@ li.tint{border-radius:8px;border-top:0;margin-top:6px;padding:8px}
 <div class="row" id="plForm" hidden><input type="text" id="plName" placeholder="Playlist name" aria-label="Playlist name"><button class="primary" id="plSave">Create</button></div>
 <div class="row"><button class="primary" id="playAll">Play all</button><select id="sort" aria-label="Sort"><option value="recent">Recent first</option><option value="plays">Most played</option><option value="name">A to Z</option></select></div>
 <input type="text" id="lsearch" placeholder="Search songs, artists, albums" aria-label="Search songs">
-<ul id="list"></ul><p class="hint" id="empty">No songs here yet. Load songs, then add them to a playlist.</p>
+<ul id="list"></ul><button id="moreBtn" hidden>Show more songs</button><p class="hint" id="empty">No songs here yet. Load songs, then add them to a playlist.</p>
 <div class="box"><h2>Back up</h2><p class="small">Saves your playlists, scores, routines and song info, but not the audio files. Keep your original song files too.</p><div class="row"><button id="bkSave">Back up progress</button><label class="btn">Restore backup<input class="vh" type="file" id="bkLoad" accept=".json,application/json"></label></div><p class="small" id="bkMsg"></p></div>
 </section>
 
@@ -233,7 +239,7 @@ onmessage=e=>postMessage({result:analyze(e.data.mono,e.data.five)});
 const $=id=>document.getElementById(id),NAMES=['C','C#','D','Eb','E','F','F#','G','Ab','A','Bb','B'];
 const pressed=(el,v)=>el.setAttribute('aria-pressed',v);
 const audio=new Audio();audio.preservesPitch=true;
-let noteMode='name',winSize=0,winStart=null,winAt=0,viewT=0,outMode='',outId='',btMs=150,gate=8,data={notes:[],chords:[],bpm:0},pos=[],url=null,curN=-2,curC=-2,loop=null,ab=null,job=0,worker,cur=null,five=false,rate=1,
+let listMax=100,noteMode='name',winSize=0,winStart=null,winAt=0,viewT=0,outMode='',outId='',btMs=150,gate=8,data={notes:[],chords:[],bpm:0},pos=[],url=null,curN=-2,curC=-2,loop=null,ab=null,job=0,worker,cur=null,five=false,rate=1,
 ctx,nodes,focusOn=false,songs=[],lists=[],queue=[],stats={days:{},goal:30},heard=0,counted=false,mixSrc=null,recording=null,
 labelMode='fret',pathOn=true,longNeck=false,camStream=null,game=null,scores=[],routines=[],artist='Low-end Levite',vshape='169',latencyMs=null,vUrl=null;
 const fmt=s=>isFinite(s)?Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'):'0:00';
@@ -553,7 +559,8 @@ for(const[gn,a]of Object.entries(groups)){const og=document.createElement('optgr
 sel.value=[...sel.options].some(o=>o.value===v)?v:'';
 $('plChips').replaceChildren(...lists.map(l=>{const b=el('button',`${l.name} (${l.ids.length})`,()=>{sel.value=l.name;render()});tint(b,l.name,.22);pressed(b,sel.value===l.name);return b}));
 const pl=lists.find(l=>l.name===sel.value),smart=sel.value.startsWith('smart:'),shown=visible();$('plDel').hidden=!pl;$('empty').hidden=shown.length>0;$('sort').options[0].text=pl?'Playlist order':smart?'Smart order':'Recent first';
-$('list').replaceChildren(...shown.map(r=>{const li=el('li',''),row=el('div',''),sc=lastScore(r.id),k=keyOfSong(r);li.className='song';row.className='row';li.style.cssText=`border-left:6px solid ${sc?pctColor(sc.pct):'var(--line)'};padding-left:8px`;li.classList.add('tint');tint(li,r.name);
+$('moreBtn').hidden=shown.length<=listMax;
+$('list').replaceChildren(...shown.slice(0,listMax).map(r=>{const li=el('li',''),row=el('div',''),sc=lastScore(r.id),k=keyOfSong(r);li.className='song';row.className='row';li.style.cssText=`border-left:6px solid ${sc?pctColor(sc.pct):'var(--line)'};padding-left:8px`;li.classList.add('tint');tint(li,r.name);
 const name=el('button',`${r.fav?'★ ':''}${r.name} · played ${r.plays||0}×${sc?` · last ${sc.pct}%`:''}`,async()=>{queue=visible().map(s=>s.id);await openSong(r);$('tabs').children[0].click()});
 const sub=el('span',[r.artist,r.album,k&&keyName(k),bpmOf(r)&&bpmOf(r)+' BPM'].filter(Boolean).join(' · ')||'No details yet');sub.className='small';
 const add=document.createElement('select');add.setAttribute('aria-label','Add to playlist');add.append(new Option('Add to playlist…',''),...lists.filter(l=>!l.ids.includes(r.id)).map(l=>new Option(l.name,l.name)));
@@ -786,6 +793,33 @@ $('tMode').onchange=()=>tunerStrings();
 const PRESETS=[['Gentle warm-up',60,2,4,90,'Play one finger per fret, frets 1 to 4, string by string.'],['Position shifts',70,3,4,100,'Play a scale in one position, shift up two frets and repeat.'],['Interval drill',65,3,8,95,'Alternate root and 3rd, then root and 5th, then root and octave.'],['Speed climb',90,5,4,140,'Play steady eighth notes on the root of each chord.']];
 $('preset').replaceChildren(new Option('Choose a preset…',''),...PRESETS.map((p,i)=>new Option(`${p[0]}: ${p[1]} to ${p[4]} BPM`,i)));
 $('preset').onchange=e=>{const p=PRESETS[e.target.value];$('presetText').textContent=p?p[5]+' Press Start above.':'';if(!p)return;setTempo(p[1]);$('inc').value=p[2];$('bars').value=p[3];$('top').value=p[4]};
+
+/* ---------- game sessions: shuffle, repeats, speed ladder ---------- */
+let sess=null;
+$('moreBtn').onclick=()=>{listMax+=100;render()};
+function pickSong(){const all=visible();if(!all.length)return null;let pool=all.filter(s=>!sess.done.has(s.id));if(!pool.length){sess.done.clear();pool=all}
+if(sess.mode==='new'){const fresh=pool.filter(s=>!lastScore(s.id));if(fresh.length)pool=fresh}
+if(sess.mode==='weak'){const weak=pool.filter(s=>lastScore(s.id)?.pct<85).sort((a,b)=>lastScore(a.id).pct-lastScore(b.id).pct);if(weak.length)return weak[0]}
+return pool[Math.random()*pool.length|0]}
+function endSession(){const s=sess;if(!s)return;sess=null;clearInterval(s.timer);$('sessBtn').textContent='Start session';rate=1;setRate();
+$('sessInfo').textContent=s.results.length?`Session over: ${s.results.length} game${s.results.length===1?'':'s'}, ${s.done.size} song${s.done.size===1?'':'s'}, average ${Math.round(s.results.reduce((a,b)=>a+b,0)/s.results.length)}%.`:'Session stopped.'}
+async function sessionPlay(song){const s=sess;if(!s)return;
+if(!song){for(let tries=0;tries<3&&sess===s;tries++){const next=pickSong();if(!next)break;s.done.add(next.id);if(await openSong(next)){song=next;break}}
+if(sess!==s)return;if(!song){endSession();$('sessInfo').textContent='No playable songs in this list.';return}s.song=song;s.left=s.reps;s.rate=s.ladder?.5:1}
+else if(cur?.id!==song.id&&!await openSong(song))return endSession();
+if(sess!==s)return;rate=s.rate;setRate();$('sessInfo').textContent=`${song.name} · play ${s.reps-s.left+1} of ${s.reps} · ${rate*100}% speed`;
+await gameStart();if(!game&&sess===s)endSession()}
+const stopGame=gameStop;
+gameStop=ended=>{const was=game,s=sess,before=scores[scores.length-1];stopGame(ended);if(!was||!s)return;
+if(!ended)return endSession();
+const rec=scores[scores.length-1];if(rec&&rec!==before){s.results.push(rec.pct);if(s.ladder&&rec.pct>=85)s.rate=s.rate<.75?.75:1}
+s.left--;let n=8;const note=el('p',''),skip=el('button','Skip song',()=>{s.left=0;n=0}),quit=el('button','End session',endSession),row=el('div','');row.className='row';row.append(skip,quit);
+$('result').prepend(note,row);$('result').hidden=false;
+const count=()=>{if(sess!==s){clearInterval(s.timer);note.remove();row.remove();return}if(tab!=='play')return endSession();
+note.textContent=s.left>0?`Same song again in ${n} s…`:`Next song in ${n} s…`;if(n--<=0){clearInterval(s.timer);note.remove();row.remove();sessionPlay(s.left>0?s.song:null)}};
+clearInterval(s.timer);s.timer=setInterval(count,1000);count()};
+$('sessBtn').onclick=()=>{if(sess){endSession();if(game)gameStop(false);return}if(recording||game)return;
+sess={mode:$('sessMode').value,reps:+$('sessReps').value,ladder:$('sessLadder').checked,done:new Set(),results:[],left:0};$('sessBtn').textContent='End session';sessionPlay(null)};
 
 placeTransport();buildKeys();dots();drawNeck();
 (async()=>{const meta=await store('meta','readonly',s=>s.getAll())||[];for(const m of meta){if(m.id==='lists')lists=m.value;if(m.id==='stats')stats=m.value;if(m.id==='five'){five=m.value;pressed($('five'),five)}
